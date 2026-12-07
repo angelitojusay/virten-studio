@@ -24,9 +24,9 @@ def thin(cpu=CPU_ARM64, build=None, vmin=None, platform=1, big_endian=False):
     e = ">" if big_endian else "<"
     cmds = struct.pack(e + "II", 0x1B, 24) + bytes(16)  # LC_UUID (filler, skipped)
     if build is not None:
-        cmds += struct.pack(e + "IIIIII", 0x32, 24, platform, build, build, 0)
+        cmds += struct.pack(e + "IIIIII", 0x32, 24, platform, build, ver(26, 2), 0)  # sdk differs from minos
     if vmin is not None:
-        cmds += struct.pack(e + "IIII", 0x24, 16, vmin, vmin)
+        cmds += struct.pack(e + "IIII", 0x24, 16, vmin, ver(26, 2))
     ncmds = 1 + (build is not None) + (vmin is not None)
     return struct.pack(e + "IiiIIIII", 0xFEEDFACF, cpu, 0, 8, ncmds, len(cmds), 0, 0) + cmds
 

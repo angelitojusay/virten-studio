@@ -80,7 +80,7 @@ Run `setup.bat` once, then use `Virten Studio.bat`.
 
 ## Building installers
 - **Windows:** run `packaging\build_windows.bat`. This needs PyInstaller (installed by the script), plus Inno Setup 6 for `VirtenStudio-Setup-<version>.exe`. The installer upgrades an existing AutoStyle install in place.
-- **macOS:** on the Mac, double-click `Build Virten Studio.command` (or run `bash packaging/build_mac.sh`). It produces `dist/VirtenStudio-<version>.dmg`. The app needs macOS 14 or later on Apple Silicon (the exact minimum is written into the app by the build and checked by `packaging/check_bundle.py`).
+- **macOS:** on the Mac, double-click `Build Virten Studio.command` (or run `bash packaging/build_mac.sh`). It produces `dist/VirtenStudio-<version>.dmg`. The app runs on Apple Silicon. Its minimum macOS is the newest one any bundled library was built for, written into the app by the build and checked by `packaging/check_bundle.py` (1.6.4: macOS 26, set by Qt for Python 6.12).
 
 ## First launch on a Mac
 The app isn't signed with an Apple Developer ID, so macOS asks before it runs:
