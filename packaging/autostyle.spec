@@ -85,6 +85,13 @@ exe = EXE(
 coll = COLLECT(exe, a.binaries, a.datas, name="Virten Studio")
 
 if IS_MAC:
+    # The oldest macOS this build runs on is the newest one any bundled library was built for (e.g. numpy/SciPy/Qt
+    # wheels need macOS 14). Saying so in Info.plist gives an older Mac macOS's clear "needs macOS N" message
+    # instead of an app that bounces in the Dock and dies. check_bundle.py verifies it.
+    sys.path.insert(0, os.path.join(ROOT, "packaging"))
+    from macos_min import minimum_macos  # noqa: E402
+    MIN_MACOS, _why = minimum_macos([e[1] for e in a.binaries])
+    print(f"Virten Studio needs macOS {MIN_MACOS} or later" + (f" (set by {os.path.basename(_why[0])})" if _why else ""))
     app = BUNDLE(
         coll,
         name="Virten Studio.app",
@@ -94,7 +101,7 @@ if IS_MAC:
             "CFBundleShortVersionString": __version__,
             "CFBundleVersion": __version__,
             "NSHighResolutionCapable": True,
-            "LSMinimumSystemVersion": "11.0",
+            "LSMinimumSystemVersion": MIN_MACOS,
             "NSDesktopFolderUsageDescription": "Virten Studio reads Lightroom catalogs and RAW files you choose.",
             "NSDocumentsFolderUsageDescription": "Virten Studio reads Lightroom catalogs and RAW files you choose.",
             "NSRemovableVolumesUsageDescription": "Virten Studio reads RAW files stored on external drives.",

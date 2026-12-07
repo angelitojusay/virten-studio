@@ -6,8 +6,8 @@ workflow do), with the build venv's Python:
 
 Fails (exit 1) when the app contains a GPL-only library (e.g. Qt Virtual Keyboard) or a component that must not ship,
 when LICENSE.txt / THIRD-PARTY-NOTICES.txt / licenses/ are missing, when rawpy was built with LibRaw's GPL demosaic
-packs, or when a bundled Python distribution (dist/bundled-distributions.json, written by the spec) has no entry in
-THIRD-PARTY-NOTICES.txt."""
+packs, when a bundled Python distribution (dist/bundled-distributions.json, written by the spec) has no entry in
+THIRD-PARTY-NOTICES.txt, or (macOS) when Info.plist claims an older minimum macOS than the bundled libraries need."""
 import json
 import os
 import re
@@ -79,6 +79,7 @@ def check(bundle, manifest=None, check_rawpy=True):
                                 "packaging/make_notices.py): " + ", ".join(missing))
         elif manifest:
             problems.append(f"{manifest} is missing (the spec writes it during the build)")
+    problems += check_macos_minimum(bundle)
     if check_rawpy:
         try:
             import rawpy
@@ -88,6 +89,28 @@ def check(bundle, manifest=None, check_rawpy=True):
         except ImportError:
             problems.append("rawpy isn't importable in this environment (run with the build venv)")
     return problems
+
+
+def check_macos_minimum(bundle):
+    """A .app must not claim to run on an older macOS (Info.plist LSMinimumSystemVersion) than its libraries need:
+    on such a Mac it would bounce in the Dock and die instead of macOS saying which version it needs."""
+    plist_path = os.path.join(bundle, "Contents", "Info.plist")
+    if not os.path.isfile(plist_path):
+        return []  # not a macOS app (the Windows build)
+    import plistlib
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+    from macos_min import file_minos, minimum_macos, parse_version
+    with open(plist_path, "rb") as f:
+        claimed = plistlib.load(f).get("LSMinimumSystemVersion", "")
+    files = [os.path.join(bundle, rel) for rel in _bundle_files(bundle)]
+    files = [p for p in files if os.path.isfile(p) and not os.path.islink(p)]
+    if not any(file_minos(p) for p in files if p.endswith((".so", ".dylib")) or "/MacOS/" in p.replace("\\", "/")):
+        return ["Couldn't read the macOS version any library in the app was built for (packaging/macos_min.py)"]
+    needed, why = minimum_macos(files)
+    if parse_version(claimed) < parse_version(needed):
+        culprits = ", ".join(os.path.basename(p) for p in why[:3])
+        return [f"Info.plist says macOS {claimed or '(unset)'} but the app needs macOS {needed} ({culprits})"]
+    return []
 
 
 def main(argv):

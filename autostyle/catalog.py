@@ -5,6 +5,7 @@ write-ahead journal (.lrcat-wal) while Lightroom is open, falling back to
 ``immutable=1`` on read-only media. Nothing is ever written to them."""
 import os
 import sqlite3
+import sys
 import zlib
 from dataclasses import dataclass, field
 
@@ -110,17 +111,52 @@ class CatalogPhoto:
         return bool(self.settings.get("ConvertToGrayscale"))
 
 
+_MAIN_FILE_ONLY = {}  # normalised catalog path -> why the last connect() could only read the main file
+
+
 def connect(catalog_path):
     """Read-only connection. Lightroom keeps its newest changes (ratings, edits) in a write-ahead journal
     (.lrcat-wal) while it's open, so read through the journal; fall back to reading the main file alone if the
-    journal can't be opened (e.g. a read-only drive)."""
+    journal can't be opened (e.g. a read-only drive, or macOS not letting the app into the catalog's folder)."""
     base = "file:" + catalog_path.replace("\\", "/").replace("?", "%3f").replace("#", "%23")
+    key = os.path.normcase(os.path.abspath(catalog_path))
     try:
         con = sqlite3.connect(base + "?mode=ro", uri=True, timeout=10)
         con.execute("select count(*) from Adobe_images").fetchone()
+        _MAIN_FILE_ONLY.pop(key, None)
         return con
-    except sqlite3.Error:
+    except sqlite3.Error as e:
+        _MAIN_FILE_ONLY[key] = str(e) or e.__class__.__name__
         return sqlite3.connect(base + "?mode=ro&immutable=1", uri=True)
+
+
+def _journal_state(catalog_path):
+    """'present', 'absent' or 'unknown' (we may not look: e.g. macOS privacy protection on the folder)."""
+    try:
+        return "present" if os.stat(catalog_path + "-wal").st_size > 0 else "absent"
+    except FileNotFoundError:
+        return "absent"
+    except OSError:
+        return "unknown"
+
+
+def partial_read_warning(catalog_path):
+    """A message for the user when the last connect() to this catalog could only read its main file while Lightroom's
+    journal (.lrcat-wal) holds newer changes (or we can't tell): recent imports, ratings and edits may be missing.
+    None when the read was complete."""
+    if os.path.normcase(os.path.abspath(catalog_path)) not in _MAIN_FILE_ONLY:
+        return None
+    if _journal_state(catalog_path) == "absent":
+        return None  # nothing newer than the main file: the read is complete
+    if sys.platform == "darwin":
+        return ("Virten Studio could only read part of this catalog, so recent imports, ratings and edits may be "
+                "missing. macOS may be blocking access to the catalog's folder (the Desktop, Documents and "
+                "Downloads folders and external drives are protected). Fix: System Settings ▸ Privacy & Security ▸ "
+                "Full Disk Access ▸ turn on Virten Studio, then quit and reopen it. Or quit Lightroom Classic "
+                "first, which saves everything into the main catalog file.")
+    return ("Virten Studio could only read part of this catalog, so recent imports, ratings and edits may be "
+            "missing. Quit Lightroom Classic (it saves everything into the main catalog file), or make sure you "
+            "can open files in the catalog's folder, then try again.")
 
 
 def _resolve(catalog_path, abs_root, rel_root, path_from_root, base, ext):

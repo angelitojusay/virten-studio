@@ -80,7 +80,19 @@ Run `setup.bat` once, then use `Virten Studio.bat`.
 
 ## Building installers
 - **Windows:** run `packaging\build_windows.bat`. This needs PyInstaller (installed by the script), plus Inno Setup 6 for `VirtenStudio-Setup-<version>.exe`. The installer upgrades an existing AutoStyle install in place.
-- **macOS:** on the Mac, double-click `Build Virten Studio.command` (or run `bash packaging/build_mac.sh`). It produces `dist/VirtenStudio-<version>.dmg`. The app isn't signed with an Apple certificate, so the first time you open it, right-click **Virten Studio ▸ Open**.
+- **macOS:** on the Mac, double-click `Build Virten Studio.command` (or run `bash packaging/build_mac.sh`). It produces `dist/VirtenStudio-<version>.dmg`. The app needs macOS 14 or later on Apple Silicon (the exact minimum is written into the app by the build and checked by `packaging/check_bundle.py`).
+
+## First launch on a Mac
+The app isn't signed with an Apple Developer ID, so macOS asks before it runs:
+1. Drag **Virten Studio** into **Applications** and open it once. When macOS says it can't verify the app, click **Done**.
+2. **System Settings ▸ Privacy & Security**: next to "Virten Studio was blocked", click **Open Anyway**.
+3. If it then just bounces in the Dock: allow Terminal under **Privacy & Security ▸ App Management**, then run
+   `xattr -cr "/Applications/Virten Studio.app"` in Terminal and open it again.
+
+macOS also protects the **Desktop, Documents and Downloads** folders and external drives. If your catalog or photos
+are there, turn on Virten Studio under **Privacy & Security ▸ Full Disk Access** (then quit and reopen it), or keep
+catalogs in the Pictures folder. Without access, Virten Studio can only read part of a catalog (it tells you so).
+Because the app isn't signed with a Developer ID, macOS may ask again after an update.
 - **GitHub Actions:** pushing a `v*` tag builds both installers and publishes them as a GitHub Release (`.github/workflows/build.yml`).
 - **Self-test:** `run.py --selftest` (or the packaged app with `--selftest`) checks the models, GPU and the bundled plugin. The build scripts run it automatically.
 - **Licence check:** `packaging/check_bundle.py` runs after every build and fails it if a GPL-only component (such as Qt Virtual Keyboard) or an un-noticed package ends up in the app, or the licence files are missing.

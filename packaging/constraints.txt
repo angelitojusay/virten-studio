@@ -11,6 +11,9 @@ scipy==1.18.1
 pillow==12.3.0
 joblib==1.6.0
 mediapipe==1.1.0
+# MediaPipe's OpenCV. Pinned since 1.6.4: 5.1.0.95's Mac wheel needs macOS 15 (5.0.0.93: macOS 13), and
+# THIRD-PARTY-NOTICES.txt describes this version.
+opencv-contrib-python==5.0.0.93
 onnxruntime-directml==1.24.4; sys_platform == "win32"
 onnxruntime==1.24.4; sys_platform == "darwin"
 pyinstaller==6.22.3

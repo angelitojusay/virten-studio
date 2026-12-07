@@ -593,6 +593,34 @@ def _plain(fn):
     return wrapped
 
 
+SLOW_CATALOG_HINT = (
+    "Still reading… On a Mac, macOS may be asking for permission to open the catalog's folder: look for a prompt "
+    "behind this window (Command‑Tab), or turn on Virten Studio under System Settings ▸ Privacy & Security ▸ Full "
+    "Disk Access, then quit and reopen it."
+    if sys.platform == "darwin" else
+    "Still reading… A catalog on a network drive, or one that Lightroom is busy saving, can take a while."
+)
+
+
+def read_catalog_for_picker(path):
+    """Photos, collections and a partial-read warning (or None) for the photo-picker wizards (worker thread)."""
+    photos = lrcat.list_photos(path)
+    collections = lrcat.list_collections(path)
+    return photos, collections, lrcat.partial_read_warning(path)
+
+
+def no_raw_message(photos):
+    """Why the photo picker has nothing to offer: no photos at all, or only non-RAW files (Virten Studio edits RAW)."""
+    if not photos:
+        return "This catalog has no photos (or Virten Studio couldn't see them)."
+    kinds = {}
+    for p in photos:
+        ext = (p.ext or "?").upper()
+        kinds[ext] = kinds.get(ext, 0) + 1
+    found = ", ".join(f"{n:,} {ext}" for ext, n in sorted(kinds.items(), key=lambda kv: -kv[1])[:4])
+    return f"No RAW photos in this catalog (it has {found}). Virten Studio edits RAW files only."
+
+
 # ---------------------------------------------------------------- custom pro UI widgets
 
 class StrengthSlider(QWidget):
@@ -1861,24 +1889,49 @@ class PhotoPickerWizard(Wizard):
         cols.addLayout(which, 2)
         l.addLayout(cols, 1)
         self.count = label("", "H2")
+        self.count.setWordWrap(True)  # "No RAW photos in this catalog (…)" mustn't widen the window
         l.addWidget(self.count)
+        self.catalog_note = label("", "Muted", wrap=True)  # partial-read warnings, macOS permission hints
+        self.catalog_note.hide()
+        l.addWidget(self.catalog_note)
+        self.empty_reason = ""
+        self._load_token = 0
         self.add_page(p1)
         return p1
+
+    def set_catalog_note(self, text):
+        self.catalog_note.setText(text or "")
+        self.catalog_note.setVisible(bool(text))
 
     def load_catalog(self, path):
         self.catalog_path = path
         self.drop.title.setText(os.path.basename(path))
         if not self.name.text():
             self.name.setText(os.path.splitext(os.path.basename(path))[0])
+        self.photos, self.empty_reason = [], ""
         self.count.setText("Reading catalog…")
+        self.set_catalog_note("")
+        self._load_token += 1
+        token = self._load_token
+
+        def slow_hint():
+            if token == self._load_token and self.count.text() == "Reading catalog…":
+                self.set_catalog_note(SLOW_CATALOG_HINT)
+
+        QTimer.singleShot(15000, slow_hint)
         start_worker(
-            self, _plain(lambda p: (lrcat.list_photos(p), lrcat.list_collections(p))), path,
-            on_done=self.catalog_loaded,
-            on_failed=lambda m: self.count.setText(f"Couldn't read catalog: {m}"),
+            self, _plain(read_catalog_for_picker), path,
+            on_done=lambda r: self.catalog_loaded(r) if token == self._load_token else None,
+            on_failed=lambda m: self._catalog_failed(m) if token == self._load_token else None,
         )
 
+    def _catalog_failed(self, message):
+        self.count.setText(f"Couldn't read catalog: {message}")
+        self.set_catalog_note(SLOW_CATALOG_HINT if sys.platform == "darwin" else "")
+
     def catalog_loaded(self, result):
-        photos, collections = result
+        photos, collections, warning = result if len(result) == 3 else (*result, None)
+        self.set_catalog_note(warning)
         self.collections.blockSignals(True)
         self.collections.clear()
         for cid, name, n in collections:
@@ -1889,6 +1942,7 @@ class PhotoPickerWizard(Wizard):
             self.collections.addItem(it)
         self.collections.blockSignals(False)
         self.photos = [p for p in photos if p.is_raw]
+        self.empty_reason = "" if self.photos else no_raw_message(photos)
         by_folder = {}
         for p in self.photos:
             by_folder[p.folder] = by_folder.get(p.folder, 0) + 1
@@ -2114,6 +2168,8 @@ class NewProjectWizard(PhotoPickerWizard):
             n = self.selected_count() if self.photos else 0
             if self.photos:
                 self.count.setText(f"{n:,} photos will be {self.verb}" if n else self.why_zero())
+            elif self.empty_reason:
+                self.count.setText(self.empty_reason)
             self.next_btn.setEnabled(n > 0 and bool(self.name.text().strip()))
         elif i == 1:
             self.next_btn.setEnabled(
@@ -2309,6 +2365,8 @@ class NewCullWizard(PhotoPickerWizard):
             n = self.selected_count() if self.photos else 0
             if self.photos:
                 self.count.setText(f"{n:,} photos will be {self.verb}" if n else self.why_zero())
+            elif self.empty_reason:
+                self.count.setText(self.empty_reason)
             self.next_btn.setEnabled(n > 1 and bool(self.name.text().strip()))
         elif i == 1:
             self.next_btn.setEnabled(True)
